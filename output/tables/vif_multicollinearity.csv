@@ -1,0 +1,15 @@
+Model,Variable,VIF
+M2: Extended,internet_women,3.32
+M2: Extended,clean_fuel,2.06
+M2: Extended,child_marriage,2.34
+M2: Extended,tfr,1.69
+M2: Extended,women_decisions,1.23
+M2: Extended,women_bank_account,1.34
+M3: Full,internet_women,3.49
+M3: Full,clean_fuel,2.31
+M3: Full,child_marriage,5.82
+M3: Full,tfr,2.33
+M3: Full,women_decisions,1.42
+M3: Full,women_bank_account,1.61
+M3: Full,spousal_violence,2.57
+M3: Full,adolescent_pregnancy,4.13

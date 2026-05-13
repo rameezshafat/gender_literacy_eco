@@ -18,9 +18,10 @@ df <- read_csv("output/nfhs5_analysis_ready.csv", show_col_types = FALSE)
 dir.create("output/figures", showWarnings = FALSE, recursive = TRUE)
 
 # Helper: save both formats
+# Use base pdf() device (no X11/cairo needed on headless macOS)
 save_fig <- function(plot, name, w = 8, h = 6) {
   ggsave(file.path("output/figures", paste0(name, ".pdf")),
-         plot, width = w, height = h, device = cairo_pdf)
+         plot, width = w, height = h, device = "pdf")
   ggsave(file.path("output/figures", paste0(name, ".png")),
          plot, width = w, height = h, dpi = 200)
 }
@@ -61,7 +62,7 @@ df <- df %>%
                          levels = names(region_colours)))
 
 # =============================================================================
-# Figure 1: Female literacy rate – ranked bar chart
+# Figure 1: Female literacy rate - ranked bar chart
 # =============================================================================
 p1 <- df %>%
   arrange(female_literacy) %>%
@@ -75,7 +76,7 @@ p1 <- df %>%
   scale_y_continuous(limits = c(0, 105), expand = c(0, 0)) +
   labs(
     title    = "Female Literacy Rate Across Indian States/UTs",
-    subtitle = "NFHS-5 (2019–20), Women aged 15–49 years",
+    subtitle = "NFHS-5 (2019-20), Women aged 15-49 years",
     x        = NULL,
     y        = "Female Literacy Rate (%)",
     caption  = "Source: NFHS-5 (2019-20), IIPS."
@@ -87,7 +88,7 @@ save_fig(p1, "fig1_female_literacy_states", w = 8, h = 10)
 cat("Figure 1 saved.\n")
 
 # =============================================================================
-# Figure 2: Male–Female literacy gap – ranked bar chart
+# Figure 2: Male-Female literacy gap - ranked bar chart
 # =============================================================================
 p2 <- df %>%
   arrange(literacy_gap) %>%
@@ -107,10 +108,10 @@ p2 <- df %>%
   ) +
   scale_y_continuous(limits = c(0, 30), expand = c(0, 0)) +
   labs(
-    title    = "Male–Female Literacy Gap by State/UT",
-    subtitle = "Positive values = higher male literacy; NFHS-5 (2019–20)",
+    title    = "Male-Female Literacy Gap by State/UT",
+    subtitle = "Positive values = higher male literacy; NFHS-5 (2019-20)",
     x        = NULL,
-    y        = "Literacy Gap (Male − Female, percentage points)",
+    y        = "Literacy Gap (Male - Female, percentage points)",
     caption  = "Source: NFHS-5 (2019-20), IIPS."
   ) +
   theme_paper() +
@@ -158,7 +159,7 @@ p4 <- df %>%
   labs(
     title    = "Child Marriage and Female Literacy",
     subtitle = "Each point = one state/UT; OLS regression line shown",
-    x        = "Women Aged 20–24 Married Before Age 18 (%)",
+    x        = "Women Aged 20-24 Married Before Age 18 (%)",
     y        = "Female Literacy Rate (%)",
     caption  = "Source: NFHS-5 (2019-20)."
   ) +
@@ -281,7 +282,7 @@ save_fig(p7, "fig7_empowerment_vs_literacy", w = 9, h = 7)
 cat("Figure 7 saved.\n")
 
 # =============================================================================
-# Figure 8: Bivariate panel – 4 key relationships (2×2)
+# Figure 8: Bivariate panel - 4 key relationships (2×2)
 # =============================================================================
 make_scatter <- function(xvar, yvar = "female_literacy",
                          xlab, ylab = "Female Literacy (%)") {
@@ -303,7 +304,7 @@ panel <- (
 ) +
   plot_annotation(
     title    = "Figure 8: Key Bivariate Relationships with Female Literacy",
-    subtitle = "Each panel: state/UT-level scatter with OLS line, NFHS-5 (2019–20)",
+    subtitle = "Each panel: state/UT-level scatter with OLS line, NFHS-5 (2019-20)",
     caption  = "Source: NFHS-5 (2019-20).",
     theme    = theme_paper()
   ) +

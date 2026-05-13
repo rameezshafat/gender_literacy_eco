@@ -1,0 +1,4 @@
+Model,F_statistic,p_value,Misspec
+M1: Baseline,0.211,0.8109,None detected
+M2: Extended,0.697,0.5068,None detected
+M3: Full,0.109,0.8968,None detected

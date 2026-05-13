@@ -1,0 +1,4 @@
+Model,BP_Statistic,df,p_value,Heteroskedastic
+M1: Baseline,6.168,4,0.187,No
+M2: Extended,6.442,6,0.3755,No
+M3: Full,1.066,8,0.9978,No

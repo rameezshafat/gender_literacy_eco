@@ -20,8 +20,13 @@ library(tidyverse)
 library(lmtest)
 library(sandwich)
 library(modelsummary)
+library(kableExtra)
 library(car)
 library(broom)
+
+# Use kableExtra backend so LaTeX output uses standard booktabs (no tabularray)
+options(modelsummary_factory_latex = "kableExtra")
+options("modelsummary_format_numeric_latex" = "plain")
 
 source("scripts/helpers.R")
 
@@ -136,7 +141,7 @@ models <- list(
 coef_map_main <- c(
   "(Intercept)"        = "Constant",
   "internet_women"     = "Women Internet Use (%)",
-  "internet_gap"       = "Internet Gap (M−F, pp)",
+  "internet_gap"       = "Internet Gap (M-F, pp)",
   "clean_fuel"         = "Clean Fuel (%)",
   "child_marriage"     = "Child Marriage (%)",
   "tfr"                = "Total Fertility Rate",
@@ -165,16 +170,7 @@ modelsummary(
   output    = "output/tables/regression_table.tex"
 )
 
-modelsummary(
-  models,
-  vcov      = "HC3",
-  stars     = c("*" = 0.1, "**" = 0.05, "***" = 0.01),
-  coef_map  = coef_map_main,
-  gof_map   = c("nobs", "r.squared", "adj.r.squared"),
-  output    = "output/tables/regression_table.docx"
-)
-
-cat("Regression tables → output/tables/regression_table.tex / .docx\n")
+cat("Regression table → output/tables/regression_table.tex\n")
 
 # =============================================================================
 # 4. Diagnostic Tests
@@ -269,7 +265,8 @@ if (length(influential_states) > 0) {
     title    = "Robustness Check: Leave-One-Out for High-Influence States",
     notes    = paste("States excluded from 'Trimmed':",
                      paste(influential_states, collapse = "; ")),
-    output   = "output/tables/robustness_loo.tex"
+    output   = "output/tables/robustness_loo.tex",
+    factory  = "kableExtra"
   )
   cat("Leave-one-out table → output/tables/robustness_loo.tex\n")
 }
