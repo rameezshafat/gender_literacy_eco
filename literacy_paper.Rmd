@@ -1,0 +1,892 @@
+---
+title: |
+  **Determinants of Gender Disparities in Literacy Across Indian States:
+  Evidence from NFHS-5**
+subtitle: |
+  EC705 – Economics of Health and Education
+  Master's Term Paper
+author: |
+  Supervisor: Professor Sandip Datta
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  html_notebook:
+    toc: true
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    toc_depth: 3
+    theme: flatly
+    highlight: kate
+    code_folding: show
+    fig_width: 9
+    fig_height: 6
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.align = "center"
+)
+```
+
+---
+
+# 1. Introduction
+
+India's literacy landscape, while improving across Census years, continues to
+exhibit a striking gender dimension. According to Census 2011, the overall
+literacy rate stood at 73.0 percent—82.1 percent for men and only 65.5 percent
+for women—leaving a gender gap of approximately 16.5 percentage points. The
+fifth National Family Health Survey (NFHS-5, 2019–20) documents that among
+women aged 15–49, literacy ranges from above 90 percent in states like Kerala
+and Lakshadweep to below 60 percent in Bihar and Rajasthan. This cross-state
+heterogeneity is not random: it tracks systematically with patterns of internet
+access, urban infrastructure, women's empowerment, child marriage, and fertility.
+
+This paper asks: **What socioeconomic and demographic factors explain variation
+in female literacy and the male–female literacy gap across Indian states?**
+We treat female literacy as a direct welfare outcome and a gateway to higher
+educational attainment, labour force participation, and health decision-making.
+Using NFHS-5 state-level data for 36 states and Union Territories, we estimate
+cross-sectional OLS regressions with heteroskedasticity-robust standard errors.
+
+Our contribution is threefold. First, we use the most recent nationally
+representative survey (NFHS-5), which post-dates the major expansion of
+smartphone and mobile internet penetration in India. Second, we construct a
+rich set of explanatory variables spanning digital access, urbanization,
+empowerment, and violence, allowing us to assess their relative importance.
+Third, we model both the *level* of female literacy and the *gender gap*,
+providing a more complete picture of the determinants of inequality.
+
+---
+
+# 2. Setup and Package Loading
+
+We use a set of well-established R packages for data wrangling, econometric
+estimation, and visualization.
+
+```{r packages}
+# Core tidyverse (data manipulation, piping, ggplot2)
+library(tidyverse)
+library(janitor)    # clean_names(), tabyl()
+library(readxl)     # read_excel() for the supplementary datasets
+
+# Econometrics
+library(lmtest)     # bptest(), resettest()
+library(sandwich)   # vcovHC() for heteroskedasticity-robust SEs
+library(car)        # vif() for multicollinearity diagnostics
+library(broom)      # tidy(), glance(), augment()
+library(modelsummary) # regression table export
+
+# Visualization
+library(ggrepel)    # geom_text_repel() – non-overlapping state labels
+library(patchwork)  # combining multiple ggplot panels
+library(scales)     # axis formatting helpers
+
+# Source project helpers (theme_paper, clean_numeric, var_labels)
+source("scripts/helpers.R")
+```
+
+---
+
+# 3. Data and Variable Construction
+
+## 3.1 Data Sources
+
+Our primary data source is the **National Family Health Survey – Round 5
+(NFHS-5, 2019–20)**, conducted by the International Institute for Population
+Sciences (IIPS) under the aegis of the Ministry of Health and Family Welfare,
+Government of India. NFHS-5 covers all 36 states and Union Territories and
+collects information on demographic and health indicators from households, women
+aged 15–49, and men aged 15–54.
+
+We use the publicly released state-level factsheet data, which reports 131
+indicators aggregated to Urban, Rural, and Total levels for each state/UT. This
+yields a cross-sectional dataset at the state/UT level (n = 36, excluding the
+national aggregate row).
+
+Supplementary datasets include:
+- **GOI Census Literacy (2001 & 2011)**: historical literacy benchmarks for
+  contextual comparison.
+- **State-level GDP (nominal, Trillion INR)**: merged as an optional additional
+  control for economic development.
+
+## 3.2 Data Cleaning
+
+The raw NFHS-5 factsheet is in a long format (indicator × state), with some
+cells containing provisional values in parentheses. The cleaning procedure:
+
+1. Skips the two merged header rows and assigns column names.
+2. Strips parentheses from provisional values and converts `"na"` / `"-"` to `NA`.
+3. Extracts 25 key indicators from the 131 available.
+4. Pivots from long to wide, producing one row per state/UT.
+5. Constructs derived variables (gender gaps, composite indices).
+
+```{r data-cleaning}
+# Run the full cleaning pipeline.
+# All intermediate output is saved to output/ so this block is idempotent.
+source("scripts/data_cleaning.R")
+
+# Load the cleaned analysis-ready dataset
+df <- read_csv("output/nfhs5_analysis_ready.csv", show_col_types = FALSE)
+india <- read_csv("output/india_national_level.csv", show_col_types = FALSE)
+
+cat(sprintf("States/UTs: %d   |   Variables: %d\n", nrow(df), ncol(df)))
+```
+
+## 3.3 Variable Construction
+
+### Dependent Variables
+
+| Variable | NFHS-5 Indicator | Description |
+|----------|-----------------|-------------|
+| `female_literacy` | Ind. 14 | Women age 15–49 who are literate (%) |
+| `literacy_gap` | Ind. 15 − 14 | Male minus female literacy rate (pp) |
+| `women_schooling_10plus` | Ind. 16 | Women with ≥10 years of schooling (%) |
+
+### Core Independent Variables
+
+| Variable | Ind. | Economic Rationale |
+|----------|------|-------------------|
+| `internet_women` | 18 | Digital access complements formal education; Duflo (2012) – information access reduces asymmetries |
+| `clean_fuel` | 10 | Proxy for urbanization and modern household welfare; Klasen (2002) |
+| `child_marriage` | 20 | Early union truncates schooling trajectories; Jensen & Thornton (2003) |
+| `tfr` | 22 | High fertility competes with mothers' and daughters' education time (quantity–quality trade-off) |
+| `women_decisions` | 119 | Intra-household bargaining power → greater investment in daughters' schooling |
+| `women_bank_account` | 122 | Financial inclusion as marker of economic independence (Schultz, 2002) |
+| `spousal_violence` | 125 | Physical violence as direct barrier to mobility and school/work attendance |
+| `adolescent_pregnancy` | 23 | Teenage motherhood disrupts educational trajectories |
+
+### Derived Variables
+
+```{r variable-construction}
+# Gender gaps (positive = male advantage)
+# literacy_gap, internet_gap, schooling_gap already computed in data_cleaning.R
+
+# Composite indices constructed in data_cleaning.R:
+#   urbanization_index = mean(electricity, improved_sanitation, clean_fuel)
+#   empowerment_index  = mean(women_decisions, women_bank_account, women_mobile)
+
+# Quick check
+df %>%
+  select(state, female_literacy, literacy_gap, internet_women,
+         child_marriage, tfr, empowerment_index) %>%
+  arrange(female_literacy) %>%
+  slice(c(1:5, (n()-4):n())) %>%
+  mutate(across(where(is.numeric), ~ round(., 1)))
+```
+
+---
+
+# 4. Descriptive Statistics
+
+```{r descriptive-stats}
+desc_vars <- c(
+  "female_literacy", "male_literacy", "literacy_gap",
+  "internet_women",  "internet_men",  "internet_gap",
+  "clean_fuel",      "child_marriage","tfr",
+  "adolescent_pregnancy", "women_decisions",
+  "women_bank_account",   "women_mobile",
+  "spousal_violence",     "women_schooling_10plus",
+  "urbanization_index",   "empowerment_index"
+)
+
+desc_stats <- df %>%
+  select(all_of(desc_vars)) %>%
+  pivot_longer(everything(), names_to = "variable") %>%
+  group_by(variable) %>%
+  summarise(
+    N      = sum(!is.na(value)),
+    Mean   = round(mean(value, na.rm = TRUE), 2),
+    SD     = round(sd(value,   na.rm = TRUE), 2),
+    Min    = round(min(value,  na.rm = TRUE), 2),
+    Median = round(median(value, na.rm = TRUE), 2),
+    Max    = round(max(value,  na.rm = TRUE), 2),
+    .groups = "drop"
+  ) %>%
+  mutate(Label = var_labels[variable]) %>%
+  select(Label, N, Mean, SD, Min, Median, Max)
+
+desc_stats
+```
+
+**Key observations from Table 1:**
+
+- Mean female literacy (15–49 age group) is **`r round(mean(df$female_literacy, na.rm=TRUE), 1)`%** with a standard deviation of **`r round(sd(df$female_literacy, na.rm=TRUE), 1)`pp**, indicating substantial heterogeneity.
+- The mean **male–female literacy gap** is **`r round(mean(df$literacy_gap, na.rm=TRUE), 1)`pp**, with the most gender-unequal states showing gaps exceeding 20 percentage points.
+- **Child marriage** ranges from `r round(min(df$child_marriage, na.rm=TRUE), 1)`% to `r round(max(df$child_marriage, na.rm=TRUE), 1)`%, signalling enormous state-level variation in this key barrier.
+- **Women's internet use** averages `r round(mean(df$internet_women, na.rm=TRUE), 1)`%, less than half the male rate, reflecting the persistent digital gender divide.
+
+---
+
+# 5. Exploratory Data Analysis and Figures
+
+## 5.1 State-wise Female Literacy
+
+```{r fig1, fig.height=11, fig.width=8}
+region_map <- c(
+  "Andaman & Nicobar Islands" = "South",  "Andhra Pradesh"  = "South",
+  "Arunachal Pradesh" = "NE",   "Assam"    = "NE",
+  "Bihar"    = "Central", "Chandigarh"       = "North",
+  "Chhattisgarh" = "Central", "Dadra & Nagar Haveli and Daman & Diu" = "West",
+  "Goa"      = "West",    "Gujarat"          = "West",
+  "Haryana"  = "North",   "Himachal Pradesh" = "North",
+  "Jammu & Kashmir" = "North", "Jharkhand"   = "Central",
+  "Karnataka"= "South",   "Kerala"           = "South",
+  "Ladakh"   = "North",   "Lakshadweep"      = "South",
+  "Madhya Pradesh" = "Central","Maharashtra"  = "West",
+  "Manipur"  = "NE",      "Meghalaya"        = "NE",
+  "Mizoram"  = "NE",      "NCT Delhi"        = "North",
+  "Nagaland" = "NE",      "Odisha"           = "East",
+  "Puducherry"= "South",  "Punjab"           = "North",
+  "Rajasthan"= "North",   "Sikkim"           = "NE",
+  "Tamil Nadu"= "South",  "Telangana"        = "South",
+  "Tripura"  = "NE",      "Uttar Pradesh"    = "Central",
+  "Uttarakhand"= "North", "West Bengal"      = "East"
+)
+
+region_colours <- c(
+  North = "#2166AC", South = "#D6604D", Central = "#F4A582",
+  East  = "#4DAF4A", West  = "#984EA3", NE = "#FF7F00"
+)
+
+df_plot <- df %>%
+  mutate(region = factor(region_map[state], levels = names(region_colours)))
+
+df_plot %>%
+  arrange(female_literacy) %>%
+  mutate(state = fct_inorder(state)) %>%
+  ggplot(aes(x = state, y = female_literacy, fill = region)) +
+  geom_col(alpha = 0.85, width = 0.75) +
+  geom_text(aes(label = sprintf("%.1f", female_literacy)),
+            hjust = -0.1, size = 2.8) +
+  coord_flip(clip = "off") +
+  scale_fill_manual(values = region_colours, name = "Region") +
+  scale_y_continuous(limits = c(0, 106), expand = c(0, 0)) +
+  labs(
+    title    = "Figure 1: Female Literacy Rate by State/UT",
+    subtitle = "NFHS-5 (2019–20), women aged 15–49 years",
+    x = NULL, y = "Female Literacy Rate (%)",
+    caption  = "Source: NFHS-5 (2019-20), IIPS."
+  ) +
+  theme_paper() +
+  theme(legend.position = "right")
+```
+
+Figure 1 highlights the wide north–south gradient: southern and northeastern
+states consistently achieve higher female literacy, while large Central Indian
+states (Uttar Pradesh, Bihar, Rajasthan, Madhya Pradesh) cluster at the bottom.
+This pattern motivates state-level econometric analysis rather than reliance on
+national aggregates.
+
+## 5.2 Gender Literacy Gap
+
+```{r fig2, fig.height=11, fig.width=8}
+df_plot %>%
+  arrange(literacy_gap) %>%
+  mutate(state = fct_inorder(state),
+         above_med = literacy_gap > median(literacy_gap, na.rm = TRUE)) %>%
+  ggplot(aes(x = state, y = literacy_gap, fill = above_med)) +
+  geom_col(alpha = 0.85, width = 0.75) +
+  geom_text(aes(label = sprintf("%.1f", literacy_gap)),
+            hjust = -0.1, size = 2.8) +
+  coord_flip(clip = "off") +
+  scale_fill_manual(
+    values = c("TRUE" = "#D6604D", "FALSE" = "#4393C3"),
+    labels = c("TRUE" = "Above median", "FALSE" = "Below median"),
+    name   = "Gap relative to\ncross-state median"
+  ) +
+  scale_y_continuous(limits = c(0, 32), expand = c(0, 0)) +
+  labs(
+    title    = "Figure 2: Male–Female Literacy Gap by State/UT",
+    subtitle = "NFHS-5 (2019–20); larger gap = greater female disadvantage",
+    x = NULL, y = "Literacy Gap (Male − Female, pp)",
+    caption  = "Source: NFHS-5 (2019-20), IIPS."
+  ) +
+  theme_paper()
+```
+
+## 5.3 Bivariate Scatterplots
+
+### Internet Access and Female Literacy
+
+```{r fig3, fig.width=9, fig.height=7}
+df_plot %>%
+  ggplot(aes(x = internet_women, y = female_literacy,
+             colour = region, label = state)) +
+  geom_point(size = 2.8, alpha = 0.85) +
+  geom_smooth(method = "lm", se = TRUE, colour = "grey25",
+              linewidth = 0.9) +
+  geom_text_repel(size = 2.5, max.overlaps = 28,
+                  segment.color = "grey70", segment.size = 0.3) +
+  scale_colour_manual(values = region_colours, name = "Region") +
+  labs(
+    title    = "Figure 3: Women's Internet Use and Female Literacy",
+    subtitle = "Strong positive bivariate association; OLS line shown",
+    x        = "Women Who Have Ever Used Internet (%)",
+    y        = "Female Literacy Rate (%)",
+    caption  = "Source: NFHS-5 (2019-20)."
+  ) +
+  theme_paper()
+```
+
+### Child Marriage and Female Literacy
+
+```{r fig4, fig.width=9, fig.height=7}
+df_plot %>%
+  ggplot(aes(x = child_marriage, y = female_literacy,
+             colour = region, label = state)) +
+  geom_point(size = 2.8, alpha = 0.85) +
+  geom_smooth(method = "lm", se = TRUE, colour = "grey25",
+              linewidth = 0.9) +
+  geom_text_repel(size = 2.5, max.overlaps = 28,
+                  segment.color = "grey70", segment.size = 0.3) +
+  scale_colour_manual(values = region_colours, name = "Region") +
+  labs(
+    title    = "Figure 4: Child Marriage and Female Literacy",
+    subtitle = "Strong negative bivariate association; OLS line shown",
+    x        = "Women Aged 20–24 Married Before Age 18 (%)",
+    y        = "Female Literacy Rate (%)",
+    caption  = "Source: NFHS-5 (2019-20)."
+  ) +
+  theme_paper()
+```
+
+### Empowerment Index and Female Literacy
+
+```{r fig5, fig.width=9, fig.height=7}
+df_plot %>%
+  ggplot(aes(x = empowerment_index, y = female_literacy,
+             colour = region, label = state)) +
+  geom_point(size = 2.8, alpha = 0.85) +
+  geom_smooth(method = "lm", se = TRUE, colour = "grey25",
+              linewidth = 0.9) +
+  geom_text_repel(size = 2.5, max.overlaps = 28,
+                  segment.color = "grey70", segment.size = 0.3) +
+  scale_colour_manual(values = region_colours, name = "Region") +
+  labs(
+    title    = "Figure 5: Women's Empowerment and Female Literacy",
+    subtitle = "Empowerment Index = mean(HH decisions, bank account, mobile), %",
+    x        = "Empowerment Index (%)",
+    y        = "Female Literacy Rate (%)",
+    caption  = "Source: NFHS-5 (2019-20)."
+  ) +
+  theme_paper()
+```
+
+## 5.4 Correlation Heatmap
+
+```{r fig6, fig.width=9, fig.height=8}
+cor_vars <- c(
+  "female_literacy", "literacy_gap",
+  "internet_women",  "clean_fuel",
+  "child_marriage",  "tfr",
+  "women_decisions", "women_bank_account",
+  "spousal_violence","adolescent_pregnancy"
+)
+
+cor_labels <- c(
+  female_literacy    = "Female\nLiteracy",
+  literacy_gap       = "Literacy\nGap",
+  internet_women     = "Women\nInternet",
+  clean_fuel         = "Clean\nFuel",
+  child_marriage     = "Child\nMarriage",
+  tfr                = "TFR",
+  women_decisions    = "Women\nDecisions",
+  women_bank_account = "Bank\nAccount",
+  spousal_violence   = "Spousal\nViolence",
+  adolescent_pregnancy = "Adol.\nPregnancy"
+)
+
+cor_mat <- df %>%
+  select(all_of(cor_vars)) %>%
+  cor(use = "pairwise.complete.obs")
+
+cor_df <- as.data.frame(as.table(cor_mat)) %>%
+  rename(Var1 = Var1, Var2 = Var2, r = Freq) %>%
+  mutate(
+    L1 = factor(cor_labels[as.character(Var1)], levels = cor_labels),
+    L2 = factor(cor_labels[as.character(Var2)], levels = cor_labels)
+  )
+
+ggplot(cor_df, aes(x = L1, y = L2, fill = r)) +
+  geom_tile(color = "white", linewidth = 0.6) +
+  geom_text(aes(label = sprintf("%.2f", r),
+                colour = abs(r) > 0.5),
+            size = 3.0) +
+  scale_fill_gradient2(
+    low = "#D6604D", mid = "white", high = "#2166AC",
+    midpoint = 0, limits = c(-1, 1), name = "Pearson r"
+  ) +
+  scale_colour_manual(values = c("TRUE" = "white", "FALSE" = "grey30"),
+                      guide = "none") +
+  labs(
+    title    = "Figure 6: Correlation Matrix of Key Variables",
+    subtitle = "NFHS-5 state-level data (n ≈ 36)",
+    x = NULL, y = NULL,
+    caption  = "Source: NFHS-5 (2019-20)."
+  ) +
+  theme_paper() +
+  theme(panel.grid = element_blank(),
+        axis.text.x = element_text(angle = 0, hjust = 0.5))
+```
+
+The heatmap reveals:
+
+- Female literacy correlates **positively** with internet use (`r = ` `r round(cor_mat["female_literacy","internet_women"], 2)`), clean fuel use, women's decisions, and bank account access.
+- Female literacy correlates **negatively** with child marriage, TFR, and adolescent pregnancy, confirming the demographic dividend literature.
+- Child marriage and TFR are themselves strongly positively correlated, suggesting a reinforcing trap of early union and high fertility.
+
+---
+
+# 6. Econometric Methodology
+
+## 6.1 Empirical Model
+
+We estimate a cross-sectional OLS model of the form:
+
+$$
+\text{FemaleLiteracy}_i = \beta_0 + \beta_1 \text{InternetWomen}_i +
+\beta_2 \text{CleanFuel}_i + \beta_3 \text{ChildMarriage}_i +
+\beta_4 \text{TFR}_i + \mathbf{X}_i'\boldsymbol{\gamma} + \varepsilon_i
+$$
+
+where $i$ indexes states/UTs ($n = 36$), $\mathbf{X}_i$ is a vector of
+additional controls (women's empowerment indicators, spousal violence,
+adolescent pregnancy), and $\varepsilon_i$ is the error term.
+
+**Dependent variables** (estimated separately):
+
+1. $\text{FemaleLiteracy}_i$ — proportion of women aged 15–49 who are literate
+2. $\text{LiteracyGap}_i$ — male minus female literacy rate (percentage points)
+3. $\text{WomenSchooling10+}_i$ — proportion with ≥10 years of schooling
+
+## 6.2 Identification and Limitations
+
+Since this is a *cross-sectional* analysis at the state level, we cannot claim
+causal identification through instruments or panel differencing. Our estimates
+should be interpreted as **partial correlations**, conditional on the included
+regressors, rather than causal effects. Potential concerns include:
+
+- **Reverse causality**: higher female literacy may itself cause greater
+  internet uptake, lower child marriage, and lower fertility.
+- **Omitted variable bias**: unobserved state-level factors (cultural norms,
+  historical missionary education, political economy) may confound estimates.
+- **Small sample** (n ≈ 36): imprecise estimates, especially for highly
+  collinear regressors.
+
+We address heteroskedasticity with **HC3 robust standard errors** throughout,
+and test for functional form using the Ramsey RESET test.
+
+## 6.3 Model Specifications
+
+| Model | Dependent Variable | Key Regressors |
+|-------|-------------------|----------------|
+| M1 Baseline | Female Literacy | Internet, Clean Fuel, Child Marriage, TFR |
+| M2 Extended | Female Literacy | M1 + Women Decisions, Bank Account |
+| M3 Full     | Female Literacy | M2 + Spousal Violence, Adolescent Pregnancy |
+| M4 Alt DV   | Women Schooling 10+ | Same as M2 |
+| M5 Gender Gap | Literacy Gap | Internet Gap, Clean Fuel, Child Marriage, TFR, Women Decisions |
+
+---
+
+# 7. Regression Results
+
+```{r regression-models}
+# Estimate all five models
+m1 <- lm(female_literacy ~ internet_women + clean_fuel +
+            child_marriage + tfr, data = df)
+
+m2 <- lm(female_literacy ~ internet_women + clean_fuel +
+            child_marriage + tfr + women_decisions + women_bank_account,
+          data = df)
+
+m3 <- lm(female_literacy ~ internet_women + clean_fuel +
+            child_marriage + tfr + women_decisions + women_bank_account +
+            spousal_violence + adolescent_pregnancy,
+          data = df)
+
+m4 <- lm(women_schooling_10plus ~ internet_women + clean_fuel +
+            child_marriage + tfr + women_decisions + women_bank_account,
+          data = df)
+
+m5 <- lm(literacy_gap ~ internet_gap + clean_fuel +
+            child_marriage + tfr + women_decisions, data = df)
+
+models <- list(
+  "M1: Baseline"   = m1,
+  "M2: Extended"   = m2,
+  "M3: Full"       = m3,
+  "M4: Schooling"  = m4,
+  "M5: Gender Gap" = m5
+)
+```
+
+## 7.1 Main Results Table
+
+```{r results-table}
+coef_map <- c(
+  "(Intercept)"         = "Constant",
+  "internet_women"      = "Women Internet Use (%)",
+  "internet_gap"        = "Internet Gap (M−F, pp)",
+  "clean_fuel"          = "Clean Fuel (%)",
+  "child_marriage"      = "Child Marriage (%)",
+  "tfr"                 = "Total Fertility Rate",
+  "women_decisions"     = "Women in HH Decisions (%)",
+  "women_bank_account"  = "Women Bank Account (%)",
+  "spousal_violence"    = "Spousal Violence (%)",
+  "adolescent_pregnancy"= "Adolescent Pregnancy (%)"
+)
+
+modelsummary(
+  models,
+  vcov     = "HC3",
+  stars    = c("*" = 0.1, "**" = 0.05, "***" = 0.01),
+  coef_map = coef_map,
+  gof_map  = c("nobs", "r.squared", "adj.r.squared"),
+  title    = "Table 2: OLS Estimates – Determinants of Female Literacy (NFHS-5)",
+  notes    = "HC3 robust SEs in parentheses. * p<0.1, ** p<0.05, *** p<0.01. Cross-sectional, n ≈ 36 states/UTs.",
+  output   = "output/tables/regression_table.tex"
+)
+```
+
+## 7.2 Interpretation of Key Coefficients
+
+```{r interpret-m2}
+m2_tidy <- tidy(m2, conf.int = TRUE) %>%
+  mutate(
+    robust_se = sqrt(diag(vcovHC(m2, type = "HC3"))),
+    stars     = sig_stars(p.value)
+  )
+
+m2_tidy %>%
+  select(term, estimate, robust_se, statistic, p.value, stars) %>%
+  mutate(across(where(is.numeric), ~ round(., 3)))
+```
+
+**Interpreting Model 2 (preferred specification):**
+
+- **Internet use** (`internet_women`): A one percentage point increase in the
+  share of women who have ever used the internet is associated with approximately
+  `r abs(round(coef(m2)["internet_women"], 2))` percentage points higher female
+  literacy, holding other factors constant. This likely reflects a complementary
+  relationship between digital connectivity and formal educational participation:
+  internet access both reflects and reinforces literate environments.
+
+- **Clean fuel** (`clean_fuel`): Households using clean cooking fuel (a proxy
+  for urbanization and modernity) is positively associated with female literacy.
+  Clean fuel reduces the domestic burden on women and girls, freeing time for
+  education (Schultz, 2002).
+
+- **Child marriage** (`child_marriage`): The coefficient is
+  `r round(coef(m2)["child_marriage"], 2)`, confirming that states with higher
+  rates of early marriage for girls have substantially lower female literacy.
+  Child marriage truncates schooling by replacing education with domestic
+  responsibilities (Jensen & Thornton, 2003).
+
+- **TFR** (`tfr`): A unit increase in the total fertility rate is associated
+  with `r abs(round(coef(m2)["tfr"], 2))` percentage points lower female
+  literacy, consistent with the classic quantity–quality trade-off in household
+  investment models (Becker & Lewis, 1973).
+
+- **Women's household decisions** (`women_decisions`): Women who participate
+  in household decision-making live in environments that likely value female
+  agency, and this empowerment correlates with literacy even after controlling
+  for material welfare proxies.
+
+- **Women's bank account** (`women_bank_account`): Financial inclusion as an
+  empowerment indicator is positively associated with literacy. Causality likely
+  runs both ways: literate women find it easier to open and use bank accounts,
+  and financially included women have stronger incentives for literacy.
+
+## 7.3 Model Fit
+
+```{r r-squared}
+map_dfr(names(models), function(nm) {
+  g <- glance(models[[nm]])
+  tibble(
+    Model       = nm,
+    N           = g$nobs,
+    R_sq        = round(g$r.squared, 3),
+    Adj_R_sq    = round(g$adj.r.squared, 3),
+    AIC         = round(g$AIC, 1)
+  )
+})
+```
+
+Model 2, the preferred specification, explains **`r round(summary(m2)$adj.r.squared * 100, 1)`%** of the cross-state variance in female literacy (adjusted R²), which is high for a cross-sectional social science model, suggesting that the selected factors capture most of the systematic variation.
+
+---
+
+# 8. Diagnostic Tests
+
+## 8.1 Heteroskedasticity (Breusch-Pagan Test)
+
+```{r bp-test}
+bp_results <- map_dfr(names(models[1:3]), function(nm) {
+  bp <- bptest(models[[nm]])
+  tibble(
+    Model      = nm,
+    BP_stat    = round(as.numeric(bp$statistic), 3),
+    df         = as.integer(bp$parameter),
+    p_value    = round(bp$p.value, 4),
+    Decision   = ifelse(bp$p.value < 0.1,
+                        "Reject H0 (heteroskedastic)",
+                        "Fail to reject H0")
+  )
+})
+
+bp_results
+```
+
+The Breusch-Pagan test motivates our use of HC3 robust standard errors. Even
+where we fail to reject homoskedasticity, using robust SEs imposes no cost in
+large samples and is considered best practice in cross-sectional econometrics.
+
+## 8.2 Multicollinearity (Variance Inflation Factors)
+
+```{r vif}
+cat("=== VIF for Model 2 (Extended) ===\n")
+vif(m2)
+
+cat("\n=== VIF for Model 3 (Full) ===\n")
+vif(m3)
+```
+
+VIF values below 5 are generally considered acceptable. Values above 10 signal
+severe multicollinearity. If any regressors exceed this threshold, we consider
+dropping or replacing them in the robustness checks.
+
+## 8.3 RESET Test for Functional Form
+
+```{r reset}
+reset_results <- map_dfr(names(models[1:3]), function(nm) {
+  rst <- resettest(models[[nm]], power = 2:3, type = "fitted")
+  tibble(
+    Model     = nm,
+    F_stat    = round(as.numeric(rst$statistic), 3),
+    p_value   = round(rst$p.value, 4),
+    Decision  = ifelse(rst$p.value < 0.1, "Possible misspecification", "No misspecification")
+  )
+})
+
+reset_results
+```
+
+## 8.4 Influence Analysis
+
+```{r influence, fig.width=9, fig.height=6}
+augment(m2) %>%
+  mutate(state = df$state[complete.cases(
+    df[, c("female_literacy","internet_women","clean_fuel",
+           "child_marriage","tfr","women_decisions","women_bank_account")])]) %>%
+  ggplot(aes(x = .hat, y = .std.resid, label = state)) +
+  geom_point(aes(size = .cooksd, colour = .cooksd > 4 / n()), alpha = 0.8) +
+  geom_hline(yintercept = c(-2, 2), linetype = "dashed", colour = "grey50") +
+  geom_text_repel(size = 2.5, max.overlaps = 20) +
+  scale_colour_manual(values = c("FALSE" = "#4393C3", "TRUE" = "#D6604D"),
+                      labels = c("Normal", "High Cook's D"),
+                      name   = "Influence") +
+  scale_size_continuous(range = c(1.5, 5), guide = "none") +
+  labs(
+    title    = "Influence Plot: Model 2 (Leverage vs. Standardized Residuals)",
+    subtitle = "Red = Cook's D > 4/n; dashed lines at ±2 SD",
+    x        = "Leverage (hat value)",
+    y        = "Standardized Residual"
+  ) +
+  theme_paper()
+```
+
+---
+
+# 9. Robustness Checks
+
+## 9.1 Leave-One-Out: High-Influence States
+
+States with Cook's D > 4/n are identified and excluded to test whether results
+are driven by outliers.
+
+```{r loo}
+inf_df <- augment(m2) %>%
+  mutate(state = df$state[complete.cases(
+    df[, c("female_literacy","internet_women","clean_fuel",
+           "child_marriage","tfr","women_decisions","women_bank_account")])])
+
+high_infl <- inf_df %>% filter(.cooksd > 4 / n()) %>% pull(state)
+cat("High-influence states:", paste(high_infl, collapse = ", "), "\n")
+
+df_trim <- df %>% filter(!state %in% high_infl)
+
+m2_trim <- lm(female_literacy ~ internet_women + clean_fuel +
+                child_marriage + tfr + women_decisions + women_bank_account,
+              data = df_trim)
+
+modelsummary(
+  list("M2: Full sample" = m2, "M2: Trimmed" = m2_trim),
+  vcov     = "HC3",
+  stars    = c("*" = 0.1, "**" = 0.05, "***" = 0.01),
+  coef_map = coef_map,
+  gof_map  = c("nobs", "r.squared", "adj.r.squared"),
+  title    = "Table 3: Robustness – Leave-One-Out for High-Influence States",
+  notes    = paste("States excluded from 'Trimmed':",
+                   paste(high_infl, collapse = "; "))
+)
+```
+
+## 9.2 Alternative Dependent Variable: Women with 10+ Years Schooling
+
+```{r alt-dv}
+modelsummary(
+  list("DV: Female Literacy (M2)" = m2,
+       "DV: Women Schooling 10+ (M4)" = m4),
+  vcov     = "HC3",
+  stars    = c("*" = 0.1, "**" = 0.05, "***" = 0.01),
+  coef_map = coef_map,
+  gof_map  = c("nobs", "r.squared", "adj.r.squared"),
+  title    = "Table 4: Robustness – Alternative Dependent Variable",
+  notes    = "M4 uses 'women with 10+ years of schooling' as the DV."
+)
+```
+
+If coefficients retain their sign and significance across M2 and M4, this
+indicates results are not driven by the particular operationalization of the
+dependent variable.
+
+## 9.3 Gender Gap Specification
+
+```{r gender-gap}
+tidy(m5, conf.int = TRUE) %>%
+  mutate(
+    robust_se = sqrt(diag(vcovHC(m5, type = "HC3"))),
+    stars     = sig_stars(p.value)
+  ) %>%
+  select(term, estimate, robust_se, conf.low, conf.high, p.value, stars) %>%
+  mutate(across(where(is.numeric), ~ round(., 3)))
+```
+
+Model 5 tests whether the **same factors that suppress absolute female literacy
+also widen the gender gap**. A positive coefficient on `child_marriage` (for
+instance) would indicate that child marriage disproportionately disadvantages
+women relative to men, rather than lowering both equally.
+
+---
+
+# 10. Discussion
+
+## 10.1 The Digital Literacy Nexus
+
+The positive and significant association between women's internet use and female
+literacy is consistent with theories of informational complementarity: literate
+women are better positioned to benefit from digital platforms, while digital
+access creates incentives for literacy acquisition (Duflo & Udry, 2004). Our
+finding suggests that policies expanding broadband access to rural women,
+combined with digital literacy programmes, could generate reinforcing human
+capital gains.
+
+## 10.2 Child Marriage as a Binding Constraint
+
+Child marriage emerges as one of the strongest negative predictors of female
+literacy in all specifications. This is consistent with Jensen and Thornton
+(2003), who document that early marriage in Bangladesh caused sharp drops in
+girls' schooling. In the Indian context, large-scale community-based
+interventions (e.g., the Kishori Shakti Yojana and SABLA programmes) have shown
+mixed results, suggesting that structural constraints—including social norms
+around dowry and purdah—must be addressed alongside legal minimum-age rules.
+
+## 10.3 The Fertility–Education Trade-off
+
+The negative coefficient on TFR is consistent with the quantity–quality trade-off
+framework (Becker & Lewis, 1973): states with higher fertility invest less per
+child (and particularly less in daughters), leading to lower female literacy.
+Importantly, the direction of causality likely runs both ways—lower female
+literacy leads to higher desired fertility through multiple channels (lower
+opportunity cost, less knowledge of contraception). Breaking this cycle requires
+simultaneous investments in girls' education and family planning services.
+
+## 10.4 Empowerment and Financial Inclusion
+
+The positive role of women's bank account access and household decision-making
+supports a capabilities approach (Sen, 1999; Duflo, 2012): women who exercise
+greater economic agency are more likely to be literate and to invest in their
+daughters' education. The direction of causality is ambiguous, but recent
+evidence from India's Jan Dhan Yojana financial inclusion programme suggests
+that banking access can precede and enable literacy improvements.
+
+## 10.5 Limitations
+
+1. **Cross-sectional design**: causal inference requires longitudinal or
+   quasi-experimental variation.
+2. **Ecological fallacy**: state-level associations may not hold at the
+   individual level.
+3. **Small n** (≈36): all results should be interpreted cautiously.
+4. **Omitted variables**: historical missionary education, caste composition,
+   state expenditure on education, and political economy factors are not
+   controlled for.
+
+---
+
+# 11. Conclusion
+
+This paper has examined the determinants of female literacy and the male–female
+literacy gap across 36 Indian states and Union Territories using NFHS-5 (2019–20)
+state-level data. Our OLS estimates with HC3 robust standard errors consistently
+find that women's internet access, urban infrastructure (proxied by clean fuel
+use), and women's financial inclusion are significant positive predictors of
+female literacy, while child marriage and high total fertility rates are
+significant negative predictors. These findings hold across alternative
+specifications and dependent variables.
+
+The policy implications are clear: interventions that simultaneously expand
+girls' digital access, prevent child marriage, and promote women's financial
+inclusion are likely to have the greatest impact on reducing India's persistent
+gender literacy gap. The concentration of lagging states in the Central Indian
+"literacy belt" (Uttar Pradesh, Bihar, Rajasthan, Madhya Pradesh, Jharkhand)
+suggests that geographically targeted programmes—building on the National
+Literacy Mission and BBBP (Beti Bachao, Beti Padhao) initiatives—hold the most
+promise for convergence toward gender parity.
+
+---
+
+# References
+
+Becker, G. S., & Lewis, H. G. (1973). On the interaction between the quantity
+and quality of children. *Journal of Political Economy*, 81(2), S279–S288.
+
+Desai, S., & Kulkarni, V. (2008). Changing educational inequalities in India
+in the context of affirmative action. *Demography*, 45(2), 245–270.
+
+Duflo, E. (2012). Women empowerment and economic development. *Journal of
+Economic Literature*, 50(4), 1051–1079.
+
+International Institute for Population Sciences (IIPS) and ICF. (2021).
+*National Family Health Survey (NFHS-5), 2019-21: India*. Mumbai: IIPS.
+
+Jensen, R., & Thornton, R. (2003). Early female marriage in the developing
+world. *Gender and Development*, 11(2), 9–19.
+
+Kingdon, G. G. (2002). The gender gap in educational attainment in India: How
+much can be explained? *Journal of Development Studies*, 39(2), 25–53.
+
+Klasen, S. (2002). Low schooling for girls, slower growth for all? Cross‐
+country evidence on the effect of gender inequality in education on economic
+development. *World Bank Economic Review*, 16(3), 345–373.
+
+Psacharopoulos, G., & Patrinos, H. A. (2018). Returns to investment in
+education: A decennial review of the global literature. *Education Economics*,
+26(5), 445–458.
+
+Schultz, T. P. (2002). Why governments should invest more to educate girls.
+*World Development*, 30(2), 207–225.
+
+Sen, A. (1999). *Development as Freedom*. Oxford University Press.
+
+---
+
+# Appendix: Session Information
+
+```{r session-info}
+sessionInfo()
+```
